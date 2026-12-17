@@ -33,10 +33,13 @@ class ContextLamodaApi(BaseContext[RequestStrategy]):
     def __init__(self, api_key_manager=None, strategy=None):
         super().__init__(strategy)
         self._api_key_manager = api_key_manager
+        self._client = APIClient(api_key_manager=api_key_manager) if api_key_manager is not None else None
 
     def get_info(self, client: APIClient | None = None, **kwargs):
         if client is None:
-            client = APIClient(api_key_manager=self._api_key_manager)
+            if self._client is None:
+                self._client = APIClient(api_key_manager=self._api_key_manager)
+            client = self._client
         return self._require_strategy().get_info(client, **kwargs)
 
 

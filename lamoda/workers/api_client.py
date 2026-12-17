@@ -12,31 +12,28 @@ from lamoda.lamoda_config import (
 )
 from logger import setup_logger
 
-logger = setup_logger("my_app")
+logger = setup_logger('my_app')
 
 
 class Client(ABC):
     @abstractmethod
     def make_request(self, *args, **kwargs):
-        pass
+        raise NotImplementedError
 
 
 class APIClient(Client):
-    def __init__(
-        self,
-        api_key_manager: 'ApiKeyManager' = None,
-        retries: int = 5,
-        base_urls: dict[LamodaUrlKey, str] = BASE_URLS,
-    ):
-        self.base_urls = base_urls
+    """HTTP-клиент для нового Lamoda Seller API (v2)."""
+
+    def __init__(self, api_key_manager=None, retries: int = 5, base_urls=None):
+        self.base_urls = base_urls or BASE_URLS
         self.retries = retries
         self.api_key_manager = api_key_manager
-
         self.session = requests.Session()
         retry_strategy = Retry(
-            total=3,
-            backoff_factor=1,
-            status_forcelist=list(RETRYABLE_STATUS_CODES),
+            total=0,  # повторы контролируются ниже, чтобы корректно обновлять токен на 401
+            connect=0,
+            read=0,
+            status=0,
         )
         adapter = HTTPAdapter(max_retries=retry_strategy)
         self.session.mount('http://', adapter)
@@ -46,35 +43,37 @@ class APIClient(Client):
 
     def _refresh_auth_header(self) -> None:
         if self.api_key_manager:
-            try:
-                key = self.api_key_manager.get_key()
-                self.session.headers.update({'Authorization': f'Bearer {key}'})
-            except Exception as e:
-                logger.warning(f'Не удалось получить API ключ: {e}')
-                self.session.headers.pop('Authorization', None)
+            self.session.headers['Authorization'] = f'Bearer {self.api_key_manager.get_key()}'
         else:
             self.session.headers.pop('Authorization', None)
 
     def make_request(self, config: RequestLamodaConfig):
         url = f'{self.base_urls[config.url_key]}{config.endpoint}'
-        logger.info(f'Запрос: {config.method} {url}')
+        logger.info('Запрос: %s %s', config.method, url)
 
         for attempt in range(self.retries):
             try:
+                self._refresh_auth_header()
                 response = self.session.request(
                     method=config.method,
                     url=url,
                     params=config.params,
                     json=config.payload,
-                    timeout=(30, 30),
-                )
-                logger.info(
-                    f'Ответ (попытка {attempt + 1}/{self.retries}): '
-                    f'статус {response.status_code}'
+                    timeout=(15, 60),
                 )
 
+                if response.status_code == 400:
+                    logger.error(
+                        'Lamoda API вернула 400. Ответ: %s',
+                        response.text[:3000],
+                    )
+
                 if response.status_code == 401:
-                    self._handle_unauthorized(attempt)
+                    if not self.api_key_manager:
+                        response.raise_for_status()
+                    logger.warning('401 Unauthorized — обновляем токен Lamoda')
+                    self.api_key_manager.force_renew()
+                    self._refresh_auth_header()
                     continue
 
                 if response.status_code in RETRYABLE_STATUS_CODES:
@@ -82,72 +81,51 @@ class APIClient(Client):
                     continue
 
                 response.raise_for_status()
-
-                if 'application/zip' in response.headers.get('Content-Type', ''):
+                content_type = response.headers.get('Content-Type', '')
+                if 'application/zip' in content_type:
                     return response
-
+                if not response.content:
+                    return {}
                 data = response.json()
-
-                if (
-                        isinstance(data, dict)
-                        and data.get('error', {}).get('message') == 'invalid_grant'
-                ):
-                    logger.warning('invalid_grant в теле ответа — обновляем токен')
-                    self._handle_unauthorized(attempt)
-                    continue
-
+                if isinstance(data, dict) and data.get('error'):
+                    error = data['error']
+                    raise RuntimeError(f'Ошибка Lamoda API: {error}')
                 return data
 
-            except requests.exceptions.ReadTimeout:
-                self._wait_before_retry(attempt, 'таймаут чтения')
-            except requests.exceptions.ConnectTimeout:
-                self._wait_before_retry(attempt, 'таймаут подключения')
-            except requests.exceptions.ConnectionError:
-                self._wait_before_retry(attempt, 'ошибка соединения')
+            except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectTimeout,
+                    requests.exceptions.ConnectionError) as err:
+                self._wait_before_retry(attempt, str(err))
             except requests.exceptions.HTTPError as err:
-                logger.warning(f'HTTP ошибка: {err}')
+                logger.warning('HTTP ошибка: %s', err)
                 if not self._should_retry(attempt):
                     raise
                 self._wait_before_retry(attempt, str(err))
             except requests.exceptions.RequestException as err:
-                logger.warning(f'Ошибка запроса: {err}')
+                logger.warning('Ошибка запроса: %s', err)
                 if not self._should_retry(attempt):
                     raise
                 self._wait_before_retry(attempt, str(err))
 
-        raise Exception(f'Превышено количество попыток ({self.retries}) для {url}')
-
-    def _handle_unauthorized(self, attempt: int) -> None:
-        logger.warning('401 Unauthorized — попытка обновить токен')
-        if not self.api_key_manager:
-            raise Exception('401 Unauthorized и нет менеджера ключей')
-        try:
-            self.api_key_manager.force_renew()
-            self._refresh_auth_header()
-            logger.info('Токен обновлён, повтор через 10 сек.')
-        except Exception as e:
-            logger.error(f'Ошибка обновления токена: {e}')
-            raise
-        time.sleep(10)
+        raise RuntimeError(f'Превышено количество попыток ({self.retries}) для {url}')
 
     def _should_retry(self, attempt: int) -> bool:
         return attempt < self.retries - 1
 
     def _wait_before_retry(self, attempt: int, reason: str) -> None:
         if not self._should_retry(attempt):
-            raise Exception(f'Превышено количество попыток. Причина: {reason}')
+            raise RuntimeError(f'Превышено количество попыток. Причина: {reason}')
         wait_time = min(2 ** attempt, MAX_WAIT_SECONDS)
-        logger.info(f'Повтор через {wait_time} сек. (причина: {reason})')
+        logger.warning('Повтор через %s сек. Причина: %s', wait_time, reason)
         time.sleep(wait_time)
 
 
 class MedClient(Client):
-    def __init__(self, base_urls: dict[MedUrlKey, str] = MED_BASE_URLS):
-        self.base_urls = base_urls
+    def __init__(self, base_urls=None):
+        self.base_urls = base_urls or MED_BASE_URLS
 
-    def make_request(self, url_key: MedUrlKey) -> requests.Response:
+    def make_request(self, url_key: MedUrlKey):
         url = self.base_urls[url_key]
-        logger.info(f'Запрос Med коллекции: {url_key}')
+        logger.info('Запрос Med коллекции: %s', url_key)
         response = requests.get(url, timeout=30)
         response.raise_for_status()
         return response

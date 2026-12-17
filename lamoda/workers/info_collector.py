@@ -17,19 +17,26 @@ class InfoCollector:
         self.columns_main = ColumnsMainDTO()
 
     def collect_info(self) -> InfoDTO:
-        # start_date = '2026-06-01'
-        # end_date = '2026-06-07'
+        # start_date = '2026-11-09'
+        # end_date = '2026-11-09'
         start_date, end_date = get_dates_for_request_by_month()
 
-        orders_month = self.api.get_orders_info_by_products(start_date=start_date, end_date=end_date)
+        orders_month = self.api.get_orders_info_by_products(
+            start_date=start_date,
+            end_date=end_date,
+        )
 
-        dates = orders_month[self.columns_main.created_at].unique().tolist()
-        result = []
-        for date in dates:
-            temp_orders = orders_month[orders_month[self.columns_main.created_at] == date]
-            nomenclature_info = self.api.get_all_nomenclatures(temp_orders[self.columns_main.sku].unique().tolist())
-            result.append(nomenclature_info)
-        nomenclature = pd.concat(result)
+        all_skus = (
+            orders_month[self.columns_main.sku]
+            .dropna()
+            .unique()
+            .tolist()
+        )
+
+        nomenclature = pd.DataFrame(
+            self.api.get_all_nomenclatures(all_skus)
+        )
+
         nomenclature.drop_duplicates(inplace=True)
 
         return InfoDTO(

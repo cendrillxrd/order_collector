@@ -16,6 +16,7 @@ order_columns_main = OrdersMainInfoColumnsDTO()
 class LamodaUrlKey(StrEnum):
     LIVE = 'live'
     B2B = 'b2b'
+    PUBLIC = 'public'
 
 class MedUrlKey(StrEnum):
     MED_COLLECTIONS_1 = 'med_collections_1'
@@ -26,6 +27,7 @@ class MedUrlKey(StrEnum):
 BASE_URLS: dict[LamodaUrlKey, str] = {
     LamodaUrlKey.LIVE: 'https://api-b2b.lamoda.ru',
     LamodaUrlKey.B2B: 'https://public-api-seller.lamoda.ru',
+    LamodaUrlKey.PUBLIC: 'https://public-api-seller.lamoda.ru/api',
 }
 
 MED_BASE_URLS: dict[MedUrlKey, str] = {
@@ -37,6 +39,21 @@ MED_BASE_URLS: dict[MedUrlKey, str] = {
 
 CLIENT_ID = os.getenv('CLIENT_ID')
 CLIENT_SECRET = os.getenv('CLIENT_SECRET')
+SELLER_ID = os.getenv('SELLER_ID')
+SELLER_ID_SMART_PREMIUM = os.getenv('SELLER_ID_SMART_PREMIUM')
+
+def get_seller_id(market_type: str) -> int:
+    """Возвращает Seller ID выбранного магазина, не смешивая учётные записи."""
+    env_name = 'SELLER_ID' if market_type == 'ufo' else 'SELLER_ID_SMART_PREMIUM' if market_type == 'smart_premium' else None
+    if env_name is None:
+        raise ValueError("market_type должен быть 'ufo' или 'smart_premium'")
+    value = os.getenv(env_name) or (SELLER_ID if market_type == 'ufo' else SELLER_ID_SMART_PREMIUM)
+    if not value:
+        raise ValueError(f'Не задана переменная {env_name} в .env')
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise ValueError(f'{env_name} должен содержать числовой Seller ID, получено: {value!r}') from exc
 
 CLIENT_ID_SMART_PREMIUM = os.getenv('CLIENT_ID_SMART_PREMIUM')
 CLIENT_SECRET_SMART_PREMIUM = os.getenv('CLIENT_SECRET_SMART_PREMIUM')
@@ -46,7 +63,7 @@ MAX_WAIT_SECONDS = 30
 
 LIMIT_NOMENCLATURE = 25
 LIMIT_STOCK = 25
-LIMIT_ORDER = 25
+LIMIT_ORDER = 100
 TIME_SLEEP_NOMENCLATURES = 0.5
 TIME_SLEEP_ORDER = 0.5
 TIME_SLEEP_ORDER_INFO = 0.2
@@ -73,6 +90,8 @@ BASE_COLUMNS_NAME = {'id': columns_main.id,
                      'shopName': columns_main.shop_name,
                      'size': columns_main.size,
                      'description': columns_main.description,
+                     'sellerAgreedDiscount': columns_main.partner_agreed_discount,
+                     'sellerAgreedPrice': columns_main.partner_agreed_price,
                      }
 
 ON_THE_WAY_SHIP_STATUS = ['Arrived to LME',
@@ -90,6 +109,22 @@ ON_THE_WAY_SHIP_STATUS = ['Arrived to LME',
                           'Rejected',
                           'Delivered',
                           ]
+
+ON_THE_WAY_SHIP_STATUS_v2 = ['ARRIVED_TO_LME',
+                             'CONFIRMED',
+                             'GIVEN_TO_DELIVERY',
+                             'IN_DELIVERY',
+                             'LEFT_LME',
+                             'ON_SHELF',
+                             'READY_FOR_SHIPMENT',
+                             'SHIPPED',
+                             'POSTPONED',
+                             'DELIVERY_INCIDENCE',
+                             'NOT_DELIVERED',
+                             'NOT_BOUGHT',
+                             'REJECTED',
+                             'DELIVERED',
+                             ]
 
 BASE_MAIN_COLUMNS_NAME = {
                      'sum_orders': order_columns_main.sum_orders,
@@ -111,6 +146,18 @@ ON_THE_WAY_GOODS_SHIPS_STATUS = ['Arrived to LM Express',
                                  'Not delivered',
                                  'Not bought',
                                  'Rejected']
+
+ON_THE_WAY_GOODS_SHIPS_STATUS_v2 = ['ARRIVED_TO_LM_EXPRESS',
+                                    'CONFIRMED',
+                                    'GIVEN_TO_DELIVERY',
+                                    'IN_DELIVERY',
+                                    'LEFT_LM_EXPRESS',
+                                    'ON_SHELF',
+                                    'READY_FOR_SHIPMENT',
+                                    'SHIPPED',
+                                    'NOT_DELIVERED',
+                                    'NOT_BOUGHT',
+                                    'REJECTED']
 
 DESKTOP_FILE_PATH = get_desktop_path()
 LAMODA_FOLDER_NAME = 'LAMODA DATA'

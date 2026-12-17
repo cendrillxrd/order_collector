@@ -33,7 +33,10 @@ class CorrOrdersStrategy(CorrectStrategy):
         orders[self.orders_main_info_columns.month] = orders[self.orders_columns.created_at].dt.month
         orders[self.orders_main_info_columns.week] = orders[self.orders_columns.created_at].dt.isocalendar().week
 
-        cancelled_statuses = ['Returned', 'Canceled', 'Not delivered', 'Not bought']
+        cancelled_statuses = [
+            'Returned', 'Canceled', 'Not delivered', 'Not bought',
+            'RETURNED', 'CANCELED', 'NOT_DELIVERED', 'NOT_BOUGHT',
+        ]
 
         orders['canceled_price'] = -orders[self.orders_columns.partner_agreed_price].where(
             orders[self.orders_columns.status_product].isin(cancelled_statuses), 0)
@@ -66,7 +69,10 @@ class CorrReturnsStrategy(CorrectStrategy):
         returns[self.returns_main_info_columns.month] = returns[self.orders_columns.updated_at].dt.month
         returns[self.returns_main_info_columns.week] = returns[self.orders_columns.updated_at].dt.isocalendar().week
 
-        returned_statuses = ['Refunded', 'Refund necessary', 'Ready to refund']
+        returned_statuses = [
+            'Refunded', 'Refund necessary', 'Ready to refund',
+            'REFUNDED', 'REFUND_NECESSARY', 'READY_TO_REFUND',
+        ]
 
         returns['returned_price'] = -returns[self.orders_columns.partner_agreed_price].where(
             returns[self.orders_columns.status_product].isin(returned_statuses), 0)

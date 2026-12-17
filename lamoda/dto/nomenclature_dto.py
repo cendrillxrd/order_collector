@@ -1,21 +1,13 @@
-from dataclasses import asdict, dataclass, field
 
-from lamoda.lamoda_config import LIMIT_NOMENCLATURE
+from dataclasses import dataclass
 
 
 @dataclass
 class NomenclatureDTO:
-    jsonrpc: str = '2.0'
-    id: str = None
-    method: str = None
-    params: dict = field(default_factory=lambda: {
-        'country': 'RU',
-        'page': 1,
-        'limit': LIMIT_NOMENCLATURE,
-        "filter": [
-            {
-                "key": "supplierSku",
-                "operator": "IN",
-            }
-        ]
-    })
+    """Query-параметры GET /v2/nomenclatures."""
+
+    sellerId: int
+    country: str = 'RU'
+    page: int = 1
+    limit: int = 25
+    externalSku: list[str] | None = None

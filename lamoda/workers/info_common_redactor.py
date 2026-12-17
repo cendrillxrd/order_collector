@@ -4,8 +4,10 @@ from columns_common_dto import ColumnsCommonDTO, asdict
 from lamoda.dto.columns_main_dto import ColumnsMainDTO
 from lamoda.repositories.db_repository import read_lamoda_orders
 
-CANCELLED_STATUSES = ['Returned', 'Canceled', 'Not delivered', 'Not bought']
-RETURNED_STATUSES = ['Refunded', 'Refund necessary', 'Ready to refund']
+CANCELLED_STATUSES = ['Returned', 'Canceled', 'Not delivered', 'Not bought',
+                      'RETURNED', 'CANCELED', 'NOT_DELIVERED', 'NOT_BOUGHT']
+RETURNED_STATUSES = ['Refunded', 'Refund necessary', 'Ready to refund',
+                     'REFUNDED', 'REFUND_NECESSARY', 'READY_TO_REFUND']
 
 class InfoLamodaCommonRedact:
     def __init__(self, market_type: type[str] = Literal['ufo', 'smart_premium']):
