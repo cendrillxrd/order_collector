@@ -25,7 +25,7 @@ class ConvOrdersInfoStrategy(ConvertStrategy):
     def do_convert(self, data: requests.Response, *args, **kwargs) -> pd.DataFrame:
         df = pd.read_csv(BytesIO(data.content), encoding='utf-8', sep=';')
         df = df[[col for col in asdict(self.orders_columns).values() if col in df.columns]].copy()
-        df[self.orders_columns.discount] = df[self.orders_columns.discount].str.replace('%', '', regex=False).str.strip().astype(int)
+        # df[self.orders_columns.discount] = df[self.orders_columns.discount].str.replace('%', '', regex=False).str.strip().astype(int)
         return df
 
 
