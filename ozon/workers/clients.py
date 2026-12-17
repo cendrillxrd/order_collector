@@ -49,7 +49,10 @@ class OzonAPIClient(Client):
                     json=config.payload,
                     timeout=(30, 60),
                 )
-                logger.info(f'Запрос выполнен (попытка {attempt + 1}/{self.retries}), статус: {response.status_code}')
+                logger.info(
+                    f'Запрос выполнен (попытка {attempt + 1}/{self.retries}), '
+                    f'статус: {response.status_code}'
+                )
                 response.raise_for_status()
 
                 return response if config.zip_needs else response.json()
@@ -61,11 +64,13 @@ class OzonAPIClient(Client):
                 self._wait_before_retry(attempt, 'JSON ошибка')
 
             except requests.exceptions.HTTPError as err:
-                status = err.response.status_code if err.response else 'Unknown'
+                resp = err.response
+                status = resp.status_code if resp is not None else 'Unknown'
                 logger.warning(f'HTTP ошибка {status}')
                 if not self._should_retry(attempt) or status not in RETRYABLE_STATUS_CODES:
                     raise
-                self._wait_before_retry(attempt, f'HTTP ошибка {status}')
+                retry_after = self._get_retry_after(resp)
+                self._wait_before_retry(attempt, f'HTTP ошибка {status}', retry_after)
 
             except requests.exceptions.RequestException as err:
                 logger.warning(f'Ошибка запроса: {err}')
@@ -79,8 +84,17 @@ class OzonAPIClient(Client):
         return attempt < self.retries - 1
 
     @staticmethod
-    def _wait_before_retry(attempt: int, reason: str) -> None:
-        wait_time = min(2 ** attempt + random.uniform(0.1, 0.5), MAX_WAIT_SECONDS)
+    def _get_retry_after(resp) -> float | None:
+        value = resp.headers.get('Retry-After') if resp is not None else None
+        try:
+            return float(value) if value else None
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _wait_before_retry(attempt: int, reason: str, retry_after: float | None = None) -> None:
+        backoff = 5 * 2 ** attempt + random.uniform(0.1, 0.5)  # 5, 10, 20, 40 сек.
+        wait_time = min(max(backoff, retry_after or 0), MAX_WAIT_SECONDS)
         logger.info(f'Повтор через {wait_time:.1f} сек. (причина: {reason})')
         time.sleep(wait_time)
 
